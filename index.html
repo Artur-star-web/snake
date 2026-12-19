@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Змейка SURVIVAL</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    background: radial-gradient(circle at 50% 0%, #1b1b3a, #0a0a14);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    color: #fff;
+    user-select: none;
+    overflow: hidden;
+  }
+  #hud {
+    display: flex;
+    gap: 16px;
+    font-size: 14px;
+    margin-bottom: 8px;
+    letter-spacing: 1px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #hud span { color: #4fc3f7; font-weight: bold; }
+  canvas {
+    background: #12122a;
+    border-radius: 14px;
+    box-shadow: 0 0 40px rgba(79, 195, 247, 0.25), inset 0 0 60px rgba(0,0,0,0.6);
+    touch-action: none;
+    max-width: 95vw;
+    max-height: 66vh;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5, 5, 15, 0.92);
+    backdrop-filter: blur(4px);
+    z-index: 10;
+    text-align: center;
+    padding: 20px;
+    overflow-y: auto;
+  }
+  #overlay h1 {
+    font-size: 34px;
+    margin: 0 0 8px;
+    background: linear-gradient(90deg, #69db7c, #4fc3f7, #ffd93d);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  #overlay p { color: #aaa; margin: 4px 0; font-size: 14px; }
+  #overlay button {
+    margin: 5px;
+    padding: 11px 28px;
+    font-size: 15px;
+    font-weight: bold;
+    border: none;
+    border-radius: 50px;
+    background: linear-gradient(135deg, #69db7c, #38a169);
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 6px 24px rgba(56, 161, 105, 0.5);
+    transition: transform .15s;
+  }
+  #overlay button:active { transform: scale(0.95); }
+  #overlay button.hard {
+    background: linear-gradient(135deg, #ff6b6b, #c92a2a);
+    box-shadow: 0 6px 24px rgba(201, 42, 42, 0.5);
+  }
+  #overlay button.survival {
+    background: linear-gradient(135deg, #ffa94d, #e8590c);
+    box-shadow: 0 6px 24px rgba(232, 89, 12, 0.5);
+  }
+  .hidden { display: none !important; }
+  .mute-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: rgba(255,255,255,0.1);
+    border: 1px solid rgba(255,255,255,0.3);
+    color: #fff;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 17px;
+    z-index: 20;
+  }
+  #buffs {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 5px;
+    font-size: 11px;
+    z-index: 5;
+    pointer-events: none;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .buff {
+    background: rgba(79,195,247,0.2);
+    border: 1px solid #4fc3f7;
+    padding: 2px 7px;
+    border-radius: 20px;
+  }
+  .btn-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+  .top-list { font-size: 12px; color: #aaa; margin-top: 6px; max-height: 100px; overflow-y: auto; }
+  .top-list div { padding: 1px 0; }
+</style>
+</head>
+<body>
+
+<button class="mute-btn" id="muteBtn">🔊</button>
+
+<div id="hud">
+  <div>Счёт: <span id="score">0</span></div>
+  <div>Рекорд: <span id="best">0</span></div>
+  <div>Уровень: <span id="level">1</span></div>
+  <div>Выживание: <span id="survTime">—</span></div>
+</div>
+<div id="buffs"></div>
+
+<canvas id="game" width="480" height="480"></canvas>
+
+<div id="overlay">
+  <h1>ЗМЕЙКА SURVIVAL</h1>
+  <p id="ov-sub">Стрелки / WASD / свайпы — движение</p>
+  <div id="ov-extra"></div>
+  <div class="btn-row">
+    <button id="startBtn">ИГРАТЬ</button>
+    <button id="hardBtn" class="hard">ХАРДКОР</button>
+    <button id="survivalBtn" class="survival">ВЫЖИВАНИЕ</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const levelEl = document.getElementById('level');
+const survTimeEl = document.getElementById('survTime');
+const buffsEl = document.getElementById('buffs');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('startBtn');
+const hardBtn = document.getElementById('hardBtn');
+const survivalBtn = document.getElementById('survivalBtn');
+const ovSub = document.getElementById('ov-sub');
+const ovExtra = document.getElementById('ov-extra');
+const muteBtn = document.getElementById('muteBtn');
+
+const W = canvas.width, H = canvas.height;
+const GRID = 20;
+const COLS = W / GRID;
+const ROWS = H / GRID;
+
+// ---------- ЗВУК ----------
+let audioCtx = null;
+let muted = localStorage.getItem('snakeMuted') === '1';
+muteBtn.textContent = muted ? '🔇' : '🔊';
+muteBtn.addEventListener('click', () => {
+  muted = !muted;
+  localStorage.setItem('snakeMuted', muted ? '1' : '0');
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+});
+
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function beep(freq, duration, type = 'square', volume = 0.07) {
+  if (!audioCtx || muted) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + duration);
+}
+const sfx = {
+  eat: () => beep(660, 0.08, 'triangle'),
+  golden: () => { [880, 1320].forEach((f, i) => setTimeout(() => beep(f, 0.1, 'sine'), i * 60)); },
+  poison: () => beep(150, 0.25, 'sawtooth'),
+  level: () => { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'triangle'), i * 80)); },
+  die: () => { [400, 300, 200, 100].forEach((f, i) => setTimeout(() => beep(f, 0.2, 'sawtooth'), i * 120)); },
+  power: () => { [660, 880, 1320].forEach((f, i) => setTimeout(() => beep(f, 0.1, 'sine'), i * 60)); },
+  bad: () => beep(180, 0.2, 'sawtooth'),
+  portal: () => { beep(1200, 0.08, 'sine'); setTimeout(() => beep(1600, 0.08, 'sine'), 60); },
+  block: () => beep(300, 0.15, 'square', 0.05)
+};
+
+// ---------- СОСТОЯНИЕ ----------
+let state = 'menu';
+let snake, dir, nextDir, food, obstacles, powerups;
+let score, level, best;
+let moveTimer = 0;
+let moveInterval = 150;
+let lastTime = 0;
+let particles = [];
+let buffs = { slow: 0, fast: 0, double: 0 };
+let hardMode = false;
+let survivalMode = false;
+let portalMode = true;
+let survivalTimer = 0; // мс в выживании
+let survivalBlockTimer = 0; // таймер добавления блоков
+let survivalSeconds = 0;
+
+best = parseInt(localStorage.getItem('snakeBest') || '0');
+bestEl.textContent = best;
+
+// ---------- ТИПЫ ЕДЫ ----------
+const FOOD_TYPES = {
+  normal:   { color: '#ff6b6b', points: 10, grow: 1, label: '' },
+  golden:   { color: '#ffd93d', points: 30, grow: 2, label: '★' },
+  poison:   { color: '#b197fc', points: -5, grow: 0, label: '☠' }
+};
+
+function resetGame(mode = 'classic') {
+  hardMode = (mode === 'hard');
+  survivalMode = (mode === 'survival');
+  snake = [
+    { x: Math.floor(COLS/2), y: Math.floor(ROWS/2) },
+    { x: Math.floor(COLS/2) - 1, y: Math.floor(ROWS/2) },
+    { x: Math.floor(COLS/2) - 2, y: Math.floor(ROWS/2) }
+  ];
+  dir = { x: 1, y: 0 };
+  nextDir = { x: 1, y: 0 };
+  score = 0;
+  level = 1;
+  moveInterval = hardMode ? 100 : (survivalMode ? 130 : 150);
+  moveTimer = 0;
+  particles = [];
+  obstacles = [];
+  powerups = [];
+  buffs = { slow: 0, fast: 0, double: 0 };
+  scoreEl.textContent = '0';
+  levelEl.textContent = '1';
+  survTimeEl.textContent = survivalMode ? '0с' : '—';
+  portalMode = !hardMode;
+  survivalTimer = 0;
+  survivalBlockTimer = 0;
+  survivalSeconds = 0;
+
+  if (hardMode) {
+    for (let i = 0; i < 6; i++) {
+      let x, y;
+      do {
+        x = Math.floor(Math.random() * COLS);
+        y = Math.floor(Math.random() * ROWS);
+      } while (snake.some(s => s.x === x && s.y === y) || obstacles.some(o => o.x === x && o.y === y));
+      obstacles.push({ x, y });
+    }
+  }
+
+  spawnFood();
+}
+
+function spawnFood() {
+  const free = [];
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!snake.some(s => s.x === x && s.y === y) &&
+          !obstacles.some(o => o.x === x && o.y === y) &&
+          !powerups.some(p => p.x === x && p.y === y)) {
+        free.push({ x, y });
+      }
+    }
+  }
+  if (free.length === 0) {
+    state = 'gameover';
+    saveBest();
+    showOverlay('ПОБЕДА!', `Счёт: ${score}  •  Рекорд: ${best}`, 'ЗАНОВО');
+    return;
+  }
+  const pos = free[Math.floor(Math.random() * free.length)];
+
+  let type = 'normal';
+  const r = Math.random();
+  if (r < 0.12) type = 'golden';
+  else if (r < 0.25) type = 'poison';
+
+  food = { x: pos.x, y: pos.y, type };
+}
+
+function maybeSpawnPowerup() {
+  if (Math.random() > 0.25) return;
+  const free = [];
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (!snake.some(s => s.x === x && s.y === y) &&
+          !obstacles.some(o => o.x === x && o.y === y) &&
+          !(food && food.x === x && food.y === y) &&
+          !powerups.some(p => p.x === x && p.y === y)) {
+        free.push({ x, y });
+      }
+    }
+  }
+  if (free.length === 0) return;
+  const pos = free[Math.floor(Math.random() * free.length)];
+  const types = [
+    { id: 'slow',   color: '#b197fc', label: '🐢' },
+    { id: 'fast',   color: '#ffa94d', label: '⚡' },
+    { id: 'double', color: '#ffd93d', label: 'x2' }
+  ];
+  const type = types[Math.floor(Math.random() * types.length)];
+  powerups.push({ x: pos.x, y: pos.y, type, ttl: 300 });
+}
+
+// ---------- ДОБАВЛЕНИЕ БЛОКА В ВЫЖИВАНИИ ----------
+function addSurvivalBlock() {
+  // Ищем свободные клетки вдали от головы змейки
+  const free = [];
+  const head = snake[0];
+  for (let y = 1; y < ROWS - 1; y++) {
+    for (let x = 1; x < COLS - 1; x++) {
+      // Не ставим рядом с головой (радиус 2)
+      if (Math.abs(x - head.x) <= 2 && Math.abs(y - head.y) <= 2) continue;
+      if (snake.some(s => s.x === x && s.y === y)) continue;
+      if (obstacles.some(o => o.x === x && o.y === y)) continue;
+      if (food && food.x === x && food.y === y) continue;
+      if (powerups.some(p => p.x === x && p.y === y)) continue;
+      free.push({ x, y });
+    }
+  }
+  if (free.length === 0) return;
+  const pos = free[Math.floor(Math.random() * free.length)];
+  obstacles.push({ x: pos.x, y: pos.y, fresh: 30 }); // fresh — анимация появления
+  sfx.block();
+  spawnParticles(pos.x, pos.y, '#4a4a6a', 6);
+}
+
+// ---------- УПРАВЛЕНИЕ ----------
+document.addEventListener('keydown', e => {
+  const k = e.key;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(k)) e.preventDefault();
+  if (state === 'menu' && (k === ' ' || k === 'Enter')) { startGame('classic'); return; }
+  if (state !== 'playing') return;
+
+  if ((k === 'ArrowUp' || k === 'w' || k === 'W') && dir.y !== 1) nextDir = { x: 0, y: -1 };
+  else if ((k === 'ArrowDown' || k === 's' || k === 'S') && dir.y !== -1) nextDir = { x: 0, y: 1 };
+  else if ((k === 'ArrowLeft' || k === 'a' || k === 'A') && dir.x !== 1) nextDir = { x: -1, y: 0 };
+  else if ((k === 'ArrowRight' || k === 'd' || k === 'D') && dir.x !== -1) nextDir = { x: 1, y: 0 };
+});
+
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touchStart) return;
+  const dx = e.touches[0].clientX - touchStart.x;
+  const dy = e.touches[0].clientY - touchStart.y;
+  if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+
+  if (Math.abs(dx) > Math.abs(dy)) {
+    if (dx > 0 && dir.x !== -1) nextDir = { x: 1, y: 0 };
+    else if (dx < 0 && dir.x !== 1) nextDir = { x: -1, y: 0 };
+  } else {
+    if (dy > 0 && dir.y !== -1) nextDir = { x: 0, y: 1 };
+    else if (dy < 0 && dir.y !== 1) nextDir = { x: 0, y: -1 };
+  }
+  touchStart = null;
+}, { passive: false });
+canvas.addEventListener('touchend', () => { touchStart = null; });
+
+// ---------- ЧАСТИЦЫ ----------
+function spawnParticles(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = Math.random() * 2 + 1;
+    particles.push({
+      x: x * GRID + GRID/2,
+      y: y * GRID + GRID/2,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 1,
+      color,
+      size: Math.random() * 3 + 1
+    });
+  }
+}
+
+// ---------- ОБНОВЛЕНИЕ ----------
+function update(dt) {
+  if (state !== 'playing') return;
+
+  for (const k in buffs) {
+    if (buffs[k] > 0) buffs[k]--;
+  }
+  updateBuffsHUD();
+
+  // Выживание: таймер и добавление блоков
+  if (survivalMode) {
+    survivalTimer += dt;
+    survivalBlockTimer += dt;
+
+    const sec = Math.floor(survivalTimer / 1000);
+    if (sec !== survivalSeconds) {
+      survivalSeconds = sec;
+      survTimeEl.textContent = sec + 'с';
+    }
+
+    // Каждые 5 секунд добавляем блок
+    if (survivalBlockTimer >= 5000) {
+      survivalBlockTimer -= 5000;
+      addSurvivalBlock();
+    }
+  }
+
+  // Анимация свежих блоков
+  for (const o of obstacles) {
+    if (o.fresh > 0) o.fresh--;
+  }
+
+  for (let i = powerups.length - 1; i >= 0; i--) {
+    powerups[i].ttl--;
+    if (powerups[i].ttl <= 0) powerups.splice(i, 1);
+  }
+
+  let interval = moveInterval;
+  if (buffs.slow > 0) interval *= 1.5;
+  if (buffs.fast > 0) interval *= 0.7;
+
+  moveTimer += dt;
+  if (moveTimer < interval) return;
+  moveTimer = 0;
+
+  dir = nextDir;
+  let head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+  if (portalMode) {
+    if (head.x < 0) head.x = COLS - 1;
+    if (head.x >= COLS) head.x = 0;
+    if (head.y < 0) head.y = ROWS - 1;
+    if (head.y >= ROWS) head.y = 0;
+  } else {
+    if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+      die();
+      return;
+    }
+  }
+
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    die();
+    return;
+  }
+
+  if (obstacles.some(o => o.x === head.x && o.y === head.y)) {
+    die();
+    return;
+  }
+
+  snake.unshift(head);
+
+  if (head.x === food.x && head.y === food.y) {
+    const ft = FOOD_TYPES[food.type];
+    let points = ft.points;
+    if (buffs.double > 0) points *= 2;
+    if (ft.points < 0 && buffs.double > 0) points = ft.points;
+
+    score += points;
+    if (score < 0) score = 0;
+    scoreEl.textContent = score;
+
+    if (food.type === 'golden') sfx.golden();
+    else if (food.type === 'poison') sfx.poison();
+    else sfx.eat();
+
+    spawnParticles(food.x, food.y, ft.color, food.type === 'golden' ? 15 : 8);
+
+    if (ft.grow > 0) {
+    } else {
+      snake.pop();
+    }
+
+    spawnFood();
+    if (state === 'gameover') return;
+    maybeSpawnPowerup();
+
+    const newLevel = Math.floor(score / 50) + 1;
+    if (newLevel > level) {
+      level = newLevel;
+      levelEl.textContent = level;
+      moveInterval = Math.max(60, (hardMode ? 100 : (survivalMode ? 130 : 150)) - (level - 1) * 12);
+      sfx.level();
+    }
+  } else {
+    snake.pop();
+  }
+
+  for (let i = powerups.length - 1; i >= 0; i--) {
+    const p = powerups[i];
+    if (head.x === p.x && head.y === p.y) {
+      applyPowerup(p.type);
+      spawnParticles(p.x, p.y, p.type.color, 8);
+      powerups.splice(i, 1);
+    }
+  }
+}
+
+function applyPowerup(type) {
+  if (type.id === 'slow') {
+    buffs.slow = 600;
+    sfx.power();
+  } else if (type.id === 'fast') {
+    buffs.fast = 480;
+    sfx.power();
+  } else if (type.id === 'double') {
+    buffs.double = 600;
+    sfx.power();
+  }
+}
+
+function die() {
+  state = 'gameover';
+  saveBest();
+  sfx.die();
+  for (const s of snake) {
+    spawnParticles(s.x, s.y, '#69db7c', 3);
+  }
+  const extra = survivalMode ? `  •  Время: ${survivalSeconds}с` : '';
+  showOverlay(
+    hardMode ? 'ХАРДКОР ПАЛ' : (survivalMode ? 'ВЫЖИВАНИЕ ОКОНЧЕНО' : 'ИГРА ОКОНЧЕНА'),
+    `Счёт: ${score}${extra}  •  Рекорд: ${best}`,
+    'ЗАНОВО'
+  );
+}
+
+function saveBest() {
+  if (score > best) {
+    best = score;
+    localStorage.setItem('snakeBest', best);
+    bestEl.textContent = best;
+  }
+  const top = JSON.parse(localStorage.getItem('snakeTop') || '[]');
+  top.push(score);
+  top.sort((a,b) => b - a);
+  localStorage.setItem('snakeTop', JSON.stringify(top.slice(0, 10)));
+}
+
+function updateBuffsHUD() {
+  const items = [];
+  const icons = { slow: '🐢', fast: '⚡', double: 'x2' };
+  for (const k in buffs) {
+    if (buffs[k] > 0) {
+      const sec = Math.ceil(buffs[k] / 60);
+      items.push(`<div class="buff">${icons[k]} ${sec}s</div>`);
+    }
+  }
+  buffsEl.innerHTML = items.join('');
+}
+
+// ---------- ОТРИСОВКА ----------
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  if (hardMode) {
+    ctx.fillStyle = 'rgba(255, 0, 0, 0.04)';
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (survivalMode) {
+    ctx.fillStyle = 'rgba(255, 169, 77, 0.04)';
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= COLS; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * GRID, 0);
+    ctx.lineTo(i * GRID, H);
+    ctx.stroke();
+  }
+  for (let i = 0; i <= ROWS; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, i * GRID);
+    ctx.lineTo(W, i * GRID);
+    ctx.stroke();
+  }
+
+  // Препятствия
+  for (const o of obstacles) {
+    const fresh = o.fresh > 0;
+    ctx.fillStyle = fresh ? '#ffa94d' : '#4a4a6a';
+    ctx.strokeStyle = '#ff6b6b';
+    ctx.lineWidth = 2;
+    ctx.fillRect(o.x * GRID + 2, o.y * GRID + 2, GRID - 4, GRID - 4);
+    ctx.strokeRect(o.x * GRID + 2, o.y * GRID + 2, GRID - 4, GRID - 4);
+    if (fresh) {
+      ctx.fillStyle = 'rgba(255,169,77,0.5)';
+      ctx.fillRect(o.x * GRID + 2, o.y * GRID + 2, GRID - 4, GRID - 4);
+    }
+  }
+
+  // Бонусы
+  for (const p of powerups) {
+    const px = p.x * GRID + GRID/2;
+    const py = p.y * GRID + GRID/2;
+    ctx.beginPath();
+    ctx.arc(px, py, GRID * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = p.type.color;
+    ctx.shadowColor = p.type.color;
+    ctx.shadowBlur = 15;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 10px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(p.type.label, px, py + 1);
+  }
+
+  // Еда
+  if (food) {
+    const ft = FOOD_TYPES[food.type];
+    const fx = food.x * GRID + GRID/2;
+    const fy = food.y * GRID + GRID/2;
+    ctx.beginPath();
+    ctx.arc(fx, fy, GRID * 0.35, 0, Math.PI * 2);
+    ctx.fillStyle = ft.color;
+    ctx.shadowColor = ft.color;
+    ctx.shadowBlur = 15;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    if (food.type === 'golden') {
+      ctx.fillStyle = '#000';
+      ctx.font = 'bold 12px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', fx, fy + 1);
+    } else if (food.type === 'poison') {
+      ctx.fillStyle = '#000';
+      ctx.font = 'bold 12px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('☠', fx, fy + 1);
+    } else {
+      ctx.beginPath();
+      ctx.arc(fx - 2, fy - 2, GRID * 0.12, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.fill();
+    }
+  }
+
+  // Змейка
+  for (let i = snake.length - 1; i >= 0; i--) {
+    const s = snake[i];
+    const x = s.x * GRID;
+    const y = s.y * GRID;
+    const isHead = i === 0;
+
+    if (isHead) {
+      ctx.fillStyle = hardMode ? '#ff6b6b' : (survivalMode ? '#ffa94d' : '#69db7c');
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = 12;
+    } else {
+      const t = i / snake.length;
+      if (hardMode) {
+        const r = Math.round(255 + (180 - 255) * t);
+        const g = Math.round(107 + (40 - 107) * t);
+        const b = Math.round(107 + (40 - 107) * t);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+      } else if (survivalMode) {
+        const r = Math.round(255 + (232 - 255) * t);
+        const g = Math.round(169 + (89 - 169) * t);
+        const b = Math.round(77 + (12 - 77) * t);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+      } else {
+        const r = Math.round(105 + (56 - 105) * t);
+        const g = Math.round(219 + (161 - 219) * t);
+        const b = Math.round(124 + (105 - 124) * t);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+      }
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.beginPath();
+    const pad = 2;
+    const rad = isHead ? 6 : 5;
+    roundRect(x + pad, y + pad, GRID - pad*2, GRID - pad*2, rad);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    if (isHead) {
+      ctx.fillStyle = '#0a0a14';
+      const eyeOffset = GRID * 0.25;
+      const eyeSize = GRID * 0.12;
+      let ex1, ey1, ex2, ey2;
+      if (dir.x === 1) { ex1 = x + GRID - eyeOffset; ey1 = y + eyeOffset; ex2 = x + GRID - eyeOffset; ey2 = y + GRID - eyeOffset; }
+      else if (dir.x === -1) { ex1 = x + eyeOffset; ey1 = y + eyeOffset; ex2 = x + eyeOffset; ey2 = y + GRID - eyeOffset; }
+      else if (dir.y === 1) { ex1 = x + eyeOffset; ey1 = y + GRID - eyeOffset; ex2 = x + GRID - eyeOffset; ey2 = y + GRID - eyeOffset; }
+      else { ex1 = x + eyeOffset; ey1 = y + eyeOffset; ex2 = x + GRID - eyeOffset; ey2 = y + eyeOffset; }
+      ctx.beginPath();
+      ctx.arc(ex1, ey1, eyeSize, 0, Math.PI * 2);
+      ctx.arc(ex2, ey2, eyeSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Частицы
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+
+  if (hardMode) {
+    ctx.strokeStyle = 'rgba(255, 0, 0, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, W - 4, H - 4);
+  }
+  if (survivalMode) {
+    ctx.strokeStyle = 'rgba(255, 169, 77, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, W - 4, H - 4);
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function loop(time) {
+  const dt = time - lastTime;
+  lastTime = time;
+
+  update(dt);
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.1;
+    p.life -= 0.03;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- СОСТОЯНИЯ ----------
+function showOverlay(title, subtitle, btnText) {
+  overlay.querySelector('h1').textContent = title;
+  ovSub.textContent = subtitle;
+  const top = JSON.parse(localStorage.getItem('snakeTop') || '[]');
+  const topStr = top.length
+    ? top.slice(0, 10).map((t, i) => `<div>${i+1}. ${t}</div>`).join('')
+    : '<div style="color:#666">Пока пусто</div>';
+  ovExtra.innerHTML = `<div class="top-list"><div style="color:#888">ТОП-10</div>${topStr}</div>`;
+  startBtn.textContent = btnText;
+  overlay.classList.remove('hidden');
+}
+
+function startGame(mode = 'classic') {
+  initAudio();
+  resetGame(mode);
+  state = 'playing';
+  overlay.classList.add('hidden');
+}
+
+startBtn.addEventListener('click', () => startGame('classic'));
+hardBtn.addEventListener('click', () => startGame('hard'));
+survivalBtn.addEventListener('click', () => startGame('survival'));
+
+resetGame();
+state = 'menu';
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
